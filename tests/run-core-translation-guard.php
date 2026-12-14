@@ -76,12 +76,13 @@ function wp_update_post(array $data,bool $wp_error=false){
 }
 class FixtureDb {
  public string $posts='posts'; public string $postmeta='postmeta';
+ public function prepare($sql,...$params){return [$sql,$params];}
+ public function query($query){
+  [$sql,[$value,$id,$key,$old]]=$query;
+  if(!str_starts_with($sql,'UPDATE')||!str_contains($sql,'LIMIT 1')||maybe_serialize(get_post_meta($id,$key,true))!==$old)return 0;
+  $GLOBALS['meta'][$id][$key]=[$value];return 1;
+ }
  public function update($table,$values,$where,...$args){
-  if($table===$this->postmeta){
-   $rows=&$GLOBALS['meta'][$where['post_id']][$where['meta_key']];
-   if(maybe_serialize($rows[0])!==$where['meta_value'])return 0;
-   $rows[0]=$values['meta_value'];return 1;
-  }
   foreach($values as $key=>$v)$GLOBALS['posts'][(int)$where['ID']]->$key=$v;return 1;}
  public function delete($table,$where,...$args){unset($GLOBALS['meta'][(int)$where['post_id']][$where['meta_key']]);return 1;}
  public function insert($table,$row,...$args){$v=$row['meta_value'];if(is_string($v)&&preg_match('/^(?:a|O):/',$v))$v=unserialize($v);$GLOBALS['meta'][(int)$row['post_id']][$row['meta_key']][]=$v;return 1;}

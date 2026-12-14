@@ -71,17 +71,21 @@ function metadata_exists( $kind, $id, $key ) { return isset( $GLOBALS['translati
 
 $GLOBALS['wpdb'] = new class {
 	public string $postmeta = 'postmeta';
-	public function insert( string $table, array $fields ): int {
-		$value = $fields['meta_value'];
-		$GLOBALS['translation_meta'][ $fields['post_id'] ][ $fields['meta_key'] ] = str_starts_with( $value, 'a:' ) ? unserialize( $value ) : $value;
+	public function prepare( string $sql, ...$params ): array { return array( $sql, $params ); }
+	public function query( array $query ): int {
+		list( $sql, $params ) = $query;
+		if ( str_starts_with( $sql, 'INSERT' ) ) {
+			list( $id, $key, $value, $where_id, $where_key ) = $params;
+			if ( metadata_exists( 'post', $where_id, $where_key ) ) { return 0; }
+		} else {
+			list( $value, $id, $key, $old ) = $params;
+			if ( maybe_serialize( get_post_meta( $id, $key ) ) !== $old ) { return 0; }
+		}
+		$GLOBALS['translation_meta'][ $id ][ $key ] = str_starts_with( $value, 'a:' ) ? unserialize( $value ) : $value;
 		return 1;
 	}
 	public string $posts = 'posts';
 	public function update( string $table, array $fields, array $where ): int {
-		if ( $table === $this->postmeta ) {
-			$current = get_post_meta( $where['post_id'], $where['meta_key'] );
-			return maybe_serialize( $current ) === $where['meta_value'] ? $this->insert( $table, $fields + $where ) : 0;
-		}
 		$id = $where['ID'];
 		if ( $table !== $this->posts || $GLOBALS['translation_content'][ $id ] !== $where['post_content'] ) {
 			return 0;

@@ -3,7 +3,7 @@ Contributors: basicus
 Tags: mcp, elementor, page builder, ai, automation
 Requires at least: 6.9
 Tested up to: 7.2
-Stable tag: 2.3.65
+Stable tag: 2.3.66
 Requires PHP: 8.0
 Requires Plugins: elementor
 License: GPLv2 or later
@@ -65,7 +65,7 @@ For update notifications in WordPress, install [Devenia MCP Updater](https://dow
 
 == Changelog ==
 
-= 2.3.65 =
+= 2.3.66 =
 * Refresh WordPress search text on Elementor document saves and offer a preview for updating a single existing document without changing its layout.
 * Prevent two-way translation sync from copying restored text back over a requested edit.
 

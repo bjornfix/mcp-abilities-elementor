@@ -3,7 +3,7 @@
  * Plugin Name: MCP Abilities - Elementor
  * Plugin URI: https://devenia.com/plugins/mcp-abilities-elementor/
  * Description: Elementor abilities for MCP. Get, update, and patch Elementor page data. Manage templates and cache.
- * Version: 2.3.65
+ * Version: 2.3.66
  * Author: basicus
  * Author URI: https://profiles.wordpress.org/basicus/
  * License: GPL-2.0+
@@ -290,14 +290,26 @@ function mcp_abilities_elementor_restore_sibling_meta_values( array $snapshot, s
 			continue;
 		}
 		// Never re-enter bidirectional sync when restoring a copied Elementor field.
-		$key = array( 'post_id' => $post_id, 'meta_key' => $meta_key );
-		$row = array( 'meta_value' => maybe_serialize( $value ) );
+		// Both fields are single-valued. Restrict the lookup to one indexed post
+		// and compare the observed bytes exactly, even on case-insensitive tables.
 		if ( '' === $current && ! metadata_exists( 'post', $post_id, $meta_key ) ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Restore a removed row without triggering translation callbacks.
-			$changed = $wpdb->insert( $wpdb->postmeta, $key + $row );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- A native metadata hook can resync the restored row. Invalidate below.
+			$changed = $wpdb->query(
+				$wpdb->prepare(
+					"INSERT INTO {$wpdb->postmeta} (post_id, meta_key, meta_value)
+					SELECT %d, %s, %s FROM DUAL WHERE NOT EXISTS
+					(SELECT 1 FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s)",
+					$post_id, $meta_key, maybe_serialize( $value ), $post_id, $meta_key
+				)
+			);
 		} else {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Only replace the observed copy, then invalidate its cache.
-			$changed = $wpdb->update( $wpdb->postmeta, $row, $key + array( 'meta_value' => maybe_serialize( $current ) ) );
+			$changed = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE {$wpdb->postmeta} SET meta_value = %s WHERE post_id = %d AND meta_key = %s AND BINARY meta_value = %s LIMIT 1",
+					maybe_serialize( $value ), $post_id, $meta_key, maybe_serialize( $current )
+				)
+			);
 		}
 		clean_post_cache( $post_id );
 		if ( $changed ) {
