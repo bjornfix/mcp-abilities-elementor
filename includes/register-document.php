@@ -169,6 +169,40 @@ function mcp_abilities_elementor_register_document_abilities(): void {
 		)
 	);
 
+	mcp_abilities_elementor_register_ability(
+		'elementor/refresh-plain-text',
+		array(
+			'label'            => 'Refresh Elementor Search Text',
+			'description'      => 'Preview the WordPress content generated from one saved Elementor document. Apply with dry_run=false and the returned preview_hash. Does not rewrite the layout.',
+			'input_schema'     => array(
+				'type'                 => 'object',
+				'required'             => array( 'id' ),
+				'properties'           => array(
+					'id'           => array( 'type' => 'integer', 'minimum' => 1 ),
+					'dry_run'      => array( 'type' => 'boolean', 'default' => true ),
+					'preview_hash' => array( 'type' => 'string', 'pattern' => '^[a-f0-9]{64}$' ),
+				),
+				'additionalProperties' => false,
+			),
+			'output_schema'    => array(
+				'type'       => 'object',
+				'properties' => array(
+					'success'      => array( 'type' => 'boolean' ),
+					'id'           => array( 'type' => 'integer' ),
+					'dry_run'      => array( 'type' => 'boolean' ),
+					'unchanged'    => array( 'type' => 'boolean' ),
+					'current'      => array( 'type' => 'string' ),
+					'proposed'     => array( 'type' => 'string' ),
+					'preview_hash' => array( 'type' => 'string' ),
+					'message'      => array( 'type' => 'string' ),
+					'elementor_translation_guard' => array( 'type' => 'object' ),
+				),
+			),
+			'execute_callback' => 'mcp_abilities_elementor_refresh_plain_text',
+			'meta'             => mcp_abilities_elementor_ability_meta( false ),
+		)
+	);
+
 	// =========================================================================
 	// ELEMENTOR - Update Data
 	// =========================================================================

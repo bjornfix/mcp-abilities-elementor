@@ -33,6 +33,7 @@ function sanitize_text_field(string $s):string{return $s;}
 function sanitize_title(string $s):string{return $s;}
 function current_user_can(...$args):bool{return true;}
 function get_current_user_id():int{return 1;}
+function current_time(...$args):string{return '2026-01-01 00:00:00';}
 function get_option(string $key,$default=false){return $default;}
 function get_permalink(int $id):string{return 'https://example.com/'.$id;}
 function is_wp_error($value):bool{return $value instanceof WP_Error;}
@@ -62,6 +63,12 @@ function wp_cache_delete(...$args):void{if(($args[1]??'')==='post_meta')unset($G
 function wp_update_post(array $data,bool $wp_error=false){
  if(!empty($GLOBALS['fail_post']))return new WP_Error();
  $id=(int)$data['ID']; foreach(wp_unslash($data) as $key=>$value)if($key!=='ID')$GLOBALS['posts'][$id]->$key=$value;
+ if(!empty($GLOBALS['synchronous_meta_sync']) && isset($data['post_content'])){
+  foreach($GLOBALS['siblings'][$id]??[] as $sibling){
+   $GLOBALS['posts'][$sibling]->post_content=$GLOBALS['posts'][$id]->post_content;
+   $GLOBALS['meta'][$sibling]['_elementor_data']=$GLOBALS['meta'][$id]['_elementor_data'];
+  }
+ }
  // A body save can incidentally copy builder data; this must not become intent.
  if(!empty($GLOBALS['incidental_meta']))$GLOBALS['meta'][$id]['_elementor_data']=['WRONG INCIDENTAL COPY'];
  if(!empty($GLOBALS['use_cache']))clean_post_cache($id);
@@ -84,6 +91,7 @@ function content(int $id,string $body,string $ability='content/update-page'):voi
  $result=($GLOBALS['abilities'][$ability]['execute_callback'])(['id'=>$id,'content'=>$body]);check(true,$result['success']??false,'native Content callback');
 }
 if(($argv[2]??'')==='synchronous-meta-sync'){
+ require __DIR__.'/plain-text-fixture.php';
  $GLOBALS['synchronous_meta_sync']=true;
  foreach([1,11] as $source){
   $target=$source+1;$GLOBALS['siblings'][$source]=[$target];$GLOBALS['siblings'][$target]=[$source];
@@ -100,11 +108,24 @@ if(($argv[2]??'')==='synchronous-meta-sync'){
  check(true,$saved['success']??false,'registered save must succeed after synchronous sibling metadata sync');
  check($source_rows,$GLOBALS['meta'][1]['_elementor_data'],'Norwegian source rows preserved before callback returns');
  check($english,json_decode(get_post_meta(2,'_elementor_data',true),true),'English target preserved before callback returns');
+ check('Norwegian original',get_post(1)->post_content,'source body restored after synchronous post sync');
+ check($english[0]['settings']['title'],get_post(2)->post_content,'target body updated when caches are skipped');
+ $GLOBALS['meta'][1]['_elementor_edit_mode']=['builder'];
+ $refresh=$GLOBALS['abilities']['elementor/refresh-plain-text']['execute_callback'];
+ $preview=$refresh(['id'=>1]);
+ check('Norwegian original',get_post(1)->post_content,'preview does not change either body');
+ $applied=$refresh(['id'=>1,'dry_run'=>false,'preview_hash'=>$preview['preview_hash']]);
+ check(true,$applied['success'],'refresh the opposite language in the same request');
+ check('Source-language original',get_post(1)->post_content,'refreshed source body');
+ check($english[0]['settings']['title'],get_post(2)->post_content,'target body restored after source refresh');
+ check(true,apply_filters('wpml_exclude_post_from_auto_translate',false,1),'refresh keeps existing automatic translation guard');
  $source_settings=$GLOBALS['meta'][11]['_elementor_page_settings'];$settings=['hide_title'=>'no','label'=>'English "quoted" C:\\files'];
  mcp_abilities_elementor_update_guarded_page_settings(12,wp_slash($settings));
  check($source_settings,$GLOBALS['meta'][11]['_elementor_page_settings'],'source native settings preserved before callback returns');
  check([$settings],$GLOBALS['meta'][12]['_elementor_page_settings'],'target native settings preserved before callback returns');
  register_shutdown_function(static function()use($source_rows,$english,$source_settings,$settings):void{
+  check('Source-language original',get_post(1)->post_content,'intentional source refresh survives shutdown');
+  check($english[0]['settings']['title'],get_post(2)->post_content,'target text survives shutdown');
   check($source_rows,$GLOBALS['meta'][1]['_elementor_data'],'Norwegian rows also preserved after shutdown');
   check($english,json_decode(get_post_meta(2,'_elementor_data',true),true),'English target also preserved after shutdown');
   check($source_settings,$GLOBALS['meta'][11]['_elementor_page_settings'],'source settings also preserved after shutdown');

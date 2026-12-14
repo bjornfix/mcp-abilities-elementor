@@ -2,8 +2,8 @@
 Contributors: basicus
 Tags: mcp, elementor, page builder, ai, automation
 Requires at least: 6.9
-Tested up to: 7.1
-Stable tag: 2.3.62
+Tested up to: 7.2
+Stable tag: 2.3.63
 Requires PHP: 8.0
 Requires Plugins: elementor
 License: GPLv2 or later
@@ -17,7 +17,7 @@ This add-on plugin exposes Elementor functionality through MCP (Model Context Pr
 
 The custom-code abilities read and write native Elementor Pro snippet code, placement, priority and display conditions. It preserves escaped code and existing native permission checks. Permanent deletion removes the snippet's display-condition assignment while preserving other assignments. Document checks and supported dry runs use shared validation; design observations still require a rendered page review.
 
-Validated with WordPress 7.1-RC3.
+Document edits update the text used by WordPress search. For an older document, use elementor/refresh-plain-text with the post ID to preview the current and proposed text. Apply the reviewed change with dry_run=false and the returned preview_hash. The layout and page settings stay intact.
 
 = Requirements =
 
@@ -64,6 +64,9 @@ For update notifications in WordPress, install [Devenia MCP Updater](https://dow
 * [Stable Download](https://downloads.devenia.com/mcp-abilities-elementor.zip)
 
 == Changelog ==
+
+= 2.3.63 =
+* Refresh WordPress search text on Elementor document saves and offer a preview for updating a single existing document without changing its layout.
 
 = 2.3.62 =
 * Add native widgets and containers with explicit preservation of unchanged existing styles; continue to reject new local styling and invalid global references.

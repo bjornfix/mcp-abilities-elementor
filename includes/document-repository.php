@@ -89,6 +89,76 @@ function mcp_abilities_elementor_load_document_from_input( array $input, bool $r
 }
 
 /**
+ * Render the exact tree being saved, using Elementor's plain-text save mode.
+ * Do not re-save the document or ask the editor to load an autosave.
+ *
+ * @param array $data Elementor elements.
+ * @return string|null Null if the native renderer failed.
+ */
+function mcp_abilities_elementor_document_plain_text( array $data ): ?string {
+	$elementor = \Elementor\Plugin::$instance;
+	$tags      = $elementor->dynamic_tags;
+	$mode      = $tags->get_parsing_mode();
+	$level     = ob_get_level();
+	try {
+		$tags->set_parsing_mode( \Elementor\Core\DynamicTags\Manager::MODE_REMOVE );
+		return $elementor->db->get_plain_text_from_data( $data );
+	} catch ( \Throwable $error ) {
+		// A widget can throw before Elementor closes its render buffer.
+		while ( ob_get_level() > $level ) {
+			if ( ! ob_end_clean() ) {
+				break;
+			}
+		}
+		return null;
+	} finally {
+		$tags->set_parsing_mode( $mode );
+	}
+}
+
+/**
+ * Preview or refresh only the derived WordPress body of one saved document.
+ *
+ * @param array $input Ability arguments.
+ * @return array
+ */
+function mcp_abilities_elementor_refresh_plain_text( array $input ): array {
+	$doc = mcp_abilities_elementor_load_document_from_input( $input );
+	if ( ! $doc['success'] ) {
+		return $doc;
+	}
+	$post = $doc['post'];
+	if ( 'builder' !== $doc['edit_mode'] || empty( $doc['data'] ) || 'revision' === $post->post_type || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+		return mcp_abilities_elementor_failure( 'A saved Elementor document with readable elements is required.' );
+	}
+	$text = mcp_abilities_elementor_document_plain_text( $doc['data'] );
+	if ( null === $text || '' === $text ) {
+		return mcp_abilities_elementor_failure( 'Elementor returned no text. The existing WordPress content was preserved.' );
+	}
+	$result = array(
+		'success'   => true,
+		'id'        => $doc['id'],
+		'dry_run'   => $input['dry_run'] ?? true,
+		'unchanged' => $post->post_content === $text,
+	);
+	if ( $result['unchanged'] ) {
+		return $result;
+	}
+	$hash = hash( 'sha256', wp_json_encode( array( $doc['id'], $doc['raw_data'], $post->post_content, $text ) ) );
+	if ( $result['dry_run'] ) {
+		return $result + array( 'current' => $post->post_content, 'proposed' => $text, 'preview_hash' => $hash );
+	}
+	if ( $hash !== ( $input['preview_hash'] ?? '' ) ) {
+		return mcp_abilities_elementor_failure( 'Preview this document again before refreshing its WordPress content.' );
+	}
+	$guard = mcp_abilities_elementor_update_guarded_elementor_data( $doc['id'], null, $text );
+	if ( ! $guard['post_content_updated'] || $doc['raw_data'] !== mcp_abilities_elementor_get_raw_data_meta( $doc['id'] ) ) {
+		return mcp_abilities_elementor_failure( 'Could not verify the refreshed WordPress content and original Elementor data.' );
+	}
+	return $result + array( 'elementor_translation_guard' => $guard );
+}
+
+/**
  * Include editable Elementor metadata in WordPress revision change detection.
  *
  * Native Elementor copies its metadata when WordPress creates a revision. Its

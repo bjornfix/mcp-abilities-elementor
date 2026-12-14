@@ -5,11 +5,6 @@
  * @package MCP_Abilities_Elementor
  */
 declare( strict_types=1 );
-namespace Elementor {
-	class Plugin {
-		public static $instance;
-	}
-}
 namespace Elementor\Modules\AtomicWidgets\Styles\CacheValidity {
 	class Cache_Validity {
 		public function invalidate( array $path ): void {
@@ -19,12 +14,18 @@ namespace Elementor\Modules\AtomicWidgets\Styles\CacheValidity {
 	}
 }
 namespace {
+	require_once __DIR__ . '/plain-text-fixture.php';
 	define( 'ABSPATH', __DIR__ );
 	function add_action( ...$args ): void {}
 	function delete_post_meta( int $id, string $key ): bool { unset( $GLOBALS['meta'][ $id ][ $key ] ); return true; }
 	function clean_post_cache( int $id ): void {}
 	function current_time( ...$args ): string { return '2026-10-17 00:00:00'; }
-	function wp_update_post( array $data, bool $error = false ) { return (int) $data['ID']; }
+	function wp_update_post( array $data, bool $error = false ) {
+		++$GLOBALS['post_writes'];
+		if ( ! empty( $GLOBALS['fail_post'] ) ) { return 0; }
+		if ( isset( $data['post_content'] ) ) { $GLOBALS['posts'][ $data['ID'] ]->post_content = wp_unslash( $data['post_content'] ); }
+		return (int) $data['ID'];
+	}
 	function __( string $text, ...$args ): string { return $text; }
 	function wp_json_encode( $value, int $flags = 0 ) { return json_encode( $value, $flags ); }
 	function wp_slash( $value ) { return addslashes( (string) $value ); }
@@ -57,6 +58,9 @@ namespace {
 		return array( 'id' => $id, 'elType' => 'widget', 'widgetType' => 'heading', 'settings' => $settings, 'elements' => array() );
 	}
 	function seed( array $data ): void {
+		$GLOBALS['posts'][1]->post_title = 'Test page';
+		$GLOBALS['posts'][1]->post_content = '';
+		$GLOBALS['post_writes'] = 0;
 		$GLOBALS['meta'][1] = array( '_elementor_data' => wp_json_encode( $data ), '_elementor_edit_mode' => 'builder' );
 		$GLOBALS['writes'] = 0;
 	}
@@ -68,13 +72,13 @@ namespace {
 		'custom_typography' => array( array( '_id' => 'editorial' ) ),
 	) ) );
 	$fail_write = false;
-	\Elementor\Plugin::$instance = (object) array( 'widgets_manager' => new class {
+	\Elementor\Plugin::$instance->widgets_manager = new class {
 		public function get_widget_types( string $name ) {
 			return 'template' === $name ? new class {
 				public function get_controls(): array { return ! empty( $GLOBALS['template_placeholder'] ) ? array() : array( 'template_id' => array( 'type' => 'select' ) ); }
 			} : null;
 		}
-	} );
+	};
 	\Elementor\Plugin::$instance->documents = new class {
 		public function get( int $id ) {
 			return new class( $id ) {
@@ -89,6 +93,56 @@ namespace {
 	mcp_abilities_elementor_register_document_abilities();
 	mcp_abilities_elementor_register_element_lookup_abilities();
 	mcp_abilities_elementor_register_template_abilities();
+
+	$db   = \Elementor\Plugin::$instance->db;
+	$tags = \Elementor\Plugin::$instance->dynamic_tags;
+	seed( array( element( 'a', array( 'title' => 'Before' ) ) ) );
+	$label = "A café's C:\\files";
+	$edit = array( 'id' => 1, 'element_id' => 'a', 'settings' => array( 'title' => $label ) );
+	$preview = call_write( 'merge-element-settings', $edit + array( 'dry_run' => true ) );
+	expect( $preview['success'] && ! $writes && ! $post_writes && ! $db->renders, 'dry run does not render or write' );
+	$level = ob_get_level();
+	$db->fail = true;
+	$failed = call_write( 'merge-element-settings', $edit );
+	expect( ! $failed['success'] && ! $writes && ! $post_writes && 'render' === $tags->get_parsing_mode() && $level === ob_get_level(), 'failed render restores native state before writing' );
+	$db->fail = false;
+	$real = call_write( 'merge-element-settings', $edit );
+	expect( $real['success'] && $label === $posts[1]->post_content && 1 === $post_writes && 'render' === $tags->get_parsing_mode(), 'single slashed content update with restored dynamic tag mode' );
+	$posts[1]->post_content = 'Earlier';
+	$old = $meta[1];
+	$before = array( $writes, $post_writes, $db->renders );
+	$repeat = call_write( 'update-element', array( 'id' => 1, 'element_id' => 'a', 'element_data' => json_decode( $old['_elementor_data'], true )[0] ) );
+	expect( $repeat['success'] && $repeat['unchanged'] && $before === array( $writes, $post_writes, $db->renders ), 'an identical element cannot trigger an implicit repair' );
+	$repeat = call_write( 'merge-element-settings', $edit );
+	expect( $repeat['unchanged'] && 1 === $post_writes && 'Earlier' === $posts[1]->post_content, 'ordinary no-op leaves stale text untouched' );
+	$refresh = array( 'id' => 1 );
+	$preview = call_write( 'refresh-plain-text', $refresh );
+	expect( $preview['dry_run'] && ! $preview['unchanged'] && $label === $preview['proposed'] && 1 === $post_writes, 'explicit refresh previews only' );
+	$apply = $refresh + array( 'dry_run' => false, 'preview_hash' => $preview['preview_hash'] );
+	$posts[1]->post_content = 'Newer';
+	expect( ! call_write( 'refresh-plain-text', $apply )['success'] && 1 === $post_writes, 'stale post preview refused' );
+	$posts[1]->post_content = 'Earlier';
+	$meta[1]['_elementor_data'] .= ' ';
+	expect( ! call_write( 'refresh-plain-text', $apply )['success'] && 1 === $post_writes, 'stale document preview refused' );
+	$meta[1] = $old;
+	$fail_post = true;
+	expect( ! call_write( 'refresh-plain-text', $apply )['success'], 'failed post update is reported' );
+	$fail_post = false;
+	expect( call_write( 'refresh-plain-text', $apply )['success'] && $posts[1]->post_content === $label && $old === $meta[1], 'refresh only the derived body' );
+	expect( call_write( 'refresh-plain-text', $apply )['unchanged'] && 3 === $post_writes, 'refresh is idempotent' );
+	seed( array( element( 'a' ) ) );
+	$posts[1]->post_content = 'Retain this text';
+	expect( ! call_write( 'refresh-plain-text', $refresh )['success'] && ! $post_writes, 'empty render cannot clear existing content on refresh' );
+	$fail_post = true;
+	$failed = call_write( 'merge-element-settings', $edit );
+	expect( ! $failed['success'] && 'Retain this text' === $posts[1]->post_content && 1 === $post_writes, 'document save reports partial failure when WordPress rejects text' );
+	$fail_post = false;
+	$meta[1]['_elementor_edit_mode'] = 'classic';
+	expect( ! call_write( 'refresh-plain-text', $refresh )['success'], 'non-builder documents cannot be refreshed' );
+	$meta[1]['_elementor_edit_mode'] = 'builder';
+	$posts[1]->post_type = 'revision';
+	expect( ! call_write( 'refresh-plain-text', $refresh )['success'], 'revisions cannot be refreshed' );
+	$posts[1]->post_type = 'page';
 
 	seed( array( element( 'a' ) ) );
 	$input = array( 'id' => 1, 'element_id' => 'a', 'cache_scope' => 'none', 'settings' => array( 'title_color' => '#112233' ) );

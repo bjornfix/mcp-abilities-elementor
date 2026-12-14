@@ -3,13 +3,13 @@
  * Plugin Name: MCP Abilities - Elementor
  * Plugin URI: https://devenia.com/plugins/mcp-abilities-elementor/
  * Description: Elementor abilities for MCP. Get, update, and patch Elementor page data. Manage templates and cache.
- * Version: 2.3.62
+ * Version: 2.3.63
  * Author: basicus
  * Author URI: https://profiles.wordpress.org/basicus/
  * License: GPL-2.0+
  * License URI: http://www.gnu.org/licenses/gpl-2.0.txt
  * Requires at least: 6.9
- * Tested up to: 7.1
+ * Tested up to: 7.2
  * Requires PHP: 8.0
  * Requires Plugins: elementor
  *
@@ -409,27 +409,36 @@ function mcp_abilities_elementor_schedule_shutdown_sibling_meta_restore( array $
 }
 
 /**
- * Update _elementor_data while preserving translated sibling documents.
+ * Save document data and its derived WordPress content under the same translation guard.
  *
- * @param int   $post_id Post ID.
- * @param mixed $meta_value Meta value.
+ * @param int         $post_id Post ID.
+ * @param mixed       $meta_value Slashed Elementor JSON, or null for a text-only refresh.
+ * @param string|null $plain_text Native Elementor output, or null for a metadata-only write.
  * @return array
  */
-function mcp_abilities_elementor_update_guarded_elementor_data( int $post_id, $meta_value ): array {
+function mcp_abilities_elementor_update_guarded_elementor_data( int $post_id, $meta_value, ?string $plain_text = null ): array {
 	$sibling_ids           = mcp_abilities_elementor_get_translation_sibling_post_ids( $post_id );
 	$snapshot              = mcp_abilities_elementor_capture_sibling_meta_values( $sibling_ids, '_elementor_data' );
 	$post_content_snapshot = mcp_abilities_elementor_capture_sibling_post_content( $sibling_ids );
 	$shared_guard          = function_exists( 'mcp_expose_capture_translation_sibling_state' ) && function_exists( 'mcp_expose_restore_translation_sibling_state' ) && function_exists( 'mcp_expose_schedule_translation_sibling_state_restore' ) && ( new ReflectionFunction( 'mcp_expose_schedule_translation_sibling_state_restore' ) )->getNumberOfParameters() >= 4;
 	$shared_snapshot       = $shared_guard ? mcp_expose_capture_translation_sibling_state( $post_id ) : array();
-	$result                = update_post_meta( $post_id, '_elementor_data', $meta_value );
-	$restore               = mcp_abilities_elementor_restore_sibling_meta_values( $snapshot, '_elementor_data', $shared_guard ? $shared_snapshot : null );
-	$written               = get_post_meta( $post_id, '_elementor_data', true ) === wp_unslash( $meta_value );
-	$scheduled             = $shared_guard
-		? mcp_expose_schedule_translation_sibling_state_restore( $shared_snapshot, $written ? $post_id : 0, array(), $written ? array( '_elementor_data' ) : array() )
-		: mcp_abilities_elementor_schedule_shutdown_sibling_meta_restore( $snapshot, '_elementor_data', $written ? $post_id : 0, $post_content_snapshot );
+	$result                = null !== $meta_value && update_post_meta( $post_id, '_elementor_data', $meta_value );
+	$written               = null !== $meta_value && get_post_meta( $post_id, '_elementor_data', true ) === wp_unslash( $meta_value );
+	$content_updated       = false;
+	if ( null !== $plain_text && ( $written || null === $meta_value ) ) {
+		// Use the existing WordPress update for both the body and modified time.
+		$content_updated = mcp_abilities_elementor_touch_post( $post_id, $plain_text )
+			&& get_post( $post_id )?->post_content === $plain_text;
+	}
+	$restore   = mcp_abilities_elementor_restore_sibling_meta_values( $snapshot, '_elementor_data', $shared_guard ? $shared_snapshot : null );
+	$target_id = $written || $content_updated ? $post_id : 0;
+	$scheduled = $shared_guard
+		? mcp_expose_schedule_translation_sibling_state_restore( $shared_snapshot, $target_id, $content_updated ? array( 'post_content' ) : array(), $written ? array( '_elementor_data' ) : array() )
+		: mcp_abilities_elementor_schedule_shutdown_sibling_meta_restore( $snapshot, '_elementor_data', $target_id, $post_content_snapshot );
 
 	return array(
 		'updated'                    => false !== $result,
+		'post_content_updated'       => $content_updated,
 		'protected_post_ids'         => $sibling_ids,
 		'protected_count'            => count( $sibling_ids ),
 		'restored_post_ids'          => $restore['restored_post_ids'],
@@ -1201,7 +1210,8 @@ function mcp_abilities_elementor_save_document_data( int $post_id, array $data, 
 	$json_data = $prepared['json'];
 	unset( $prepared['json'] );
 	$scope = mcp_abilities_elementor_normalize_cache_scope( $cache_scope, 'post' );
-	$unchanged = $json_data === get_post_meta( $post_id, '_elementor_data', true ) && 'builder' === get_post_meta( $post_id, '_elementor_edit_mode', true );
+	$existing = get_post_meta( $post_id, '_elementor_data', true );
+	$unchanged = $json_data === $existing && 'builder' === get_post_meta( $post_id, '_elementor_edit_mode', true );
 	$prepared['dry_run'] = $dry_run;
 	$prepared['unchanged'] = $unchanged;
 	if ( $dry_run || $unchanged ) {
@@ -1210,7 +1220,18 @@ function mcp_abilities_elementor_save_document_data( int $post_id, array $data, 
 		$prepared['elementor_translation_guard'] = array( 'updated' => false, 'protected_post_ids' => array(), 'protected_count' => 0, 'restored_post_ids' => array(), 'restored_count' => 0, 'shutdown_restore_scheduled' => false );
 		return $prepared;
 	}
-	$translation_guard = mcp_abilities_elementor_update_guarded_elementor_data( $post_id, wp_slash( $json_data ) );
+	// An empty initial document may have an explicit WordPress body and no widgets.
+	$text = null;
+	if ( $prepared['data'] || $existing ) {
+		$text = mcp_abilities_elementor_document_plain_text( $prepared['data'] );
+		if ( null === $text ) {
+			return mcp_abilities_elementor_failure( 'Elementor could not generate WordPress content.' );
+		}
+		if ( get_post( $post_id )->post_content === $text ) {
+			$text = null;
+		}
+	}
+	$translation_guard = mcp_abilities_elementor_update_guarded_elementor_data( $post_id, wp_slash( $json_data ), $text );
 	if ( $json_data !== get_post_meta( $post_id, '_elementor_data', true ) ) {
 		return array( 'success' => false, 'message' => 'Elementor data could not be saved.' );
 	}
@@ -1221,7 +1242,13 @@ function mcp_abilities_elementor_save_document_data( int $post_id, array $data, 
 	if ( defined( 'ELEMENTOR_PRO_VERSION' ) ) {
 		update_post_meta( $post_id, '_elementor_pro_version', (string) ELEMENTOR_PRO_VERSION );
 	}
-	$prepared['cache'] = mcp_abilities_elementor_invalidate_after_write( $post_id, $scope );
+	$prepared['cache'] = mcp_abilities_elementor_invalidate_after_write( $post_id, $scope, null === $text );
+	if ( null !== $text ) {
+		if ( ! $translation_guard['post_content_updated'] ) {
+			return mcp_abilities_elementor_failure( 'Elementor data was saved, but WordPress content could not be verified. Preview elementor/refresh-plain-text before retrying.' );
+		}
+		$prepared['cache']['post_touched'] = true;
+	}
 	$prepared['elementor_translation_guard'] = $translation_guard;
 	return $prepared;
 }
@@ -5732,26 +5759,24 @@ function mcp_abilities_elementor_prepare_duplicated_meta_value( string $meta_key
 }
 
 /**
- * Touch a post to refresh modified timestamps.
+ * Touch a post and optionally update its derived content in the same revision.
  *
- * @param int $post_id Post ID.
+ * @param int         $post_id Post ID.
+ * @param string|null $plain_text Unslashed native content, if changed.
  * @return bool True if wp_update_post succeeded.
  */
-function mcp_abilities_elementor_touch_post( int $post_id ): bool {
-	$local_time = current_time( 'mysql' );
-	$gmt_time   = current_time( 'mysql', true );
-
-	$result = wp_update_post(
-		array(
-			'ID'                => $post_id,
-			'post_modified'     => $local_time,
-			'post_modified_gmt' => $gmt_time,
-			'edit_date'         => true,
-		),
-		true
+function mcp_abilities_elementor_touch_post( int $post_id, ?string $plain_text = null ): bool {
+	$fields = array(
+		'ID'                => $post_id,
+		'post_modified'     => current_time( 'mysql' ),
+		'post_modified_gmt' => current_time( 'mysql', true ),
+		'edit_date'         => true,
 	);
+	if ( null !== $plain_text ) {
+		$fields['post_content'] = wp_slash( $plain_text );
+	}
 
-	return ! is_wp_error( $result );
+	return $post_id === wp_update_post( $fields, true );
 }
 
 /**

@@ -2,14 +2,14 @@
 
 Inspect an Elementor page, find the widget or shared setting behind a problem, and make a targeted change through an authenticated MCP client. Keep the page editable in Elementor and check the rendered result after saving.
 
-[![Release 2.3.62](https://img.shields.io/badge/release-2.3.62-blue.svg)](https://downloads.devenia.com/mcp-abilities-elementor.zip)
+[![Release 2.3.63](https://img.shields.io/badge/release-2.3.63-blue.svg)](https://downloads.devenia.com/mcp-abilities-elementor.zip)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-blue.svg)](https://www.gnu.org/licenses/gpl-2.0.html)
 [![WordPress](https://img.shields.io/badge/WordPress-6.9%2B-blue.svg)](https://wordpress.org)
 [![PHP](https://img.shields.io/badge/PHP-8.0%2B-purple.svg)](https://www.php.net/)
 
-**Tested up to:** 7.1 (validated with WordPress 7.1-RC3)
+**Tested up to:** 7.2
 
-**Stable tag:** 2.3.62
+**Stable tag:** 2.3.63
 
 **License:** GPLv2 or later
 
@@ -17,7 +17,7 @@ Inspect an Elementor page, find the widget or shared setting behind a problem, a
 
 ## What It Does
 
-The add-on registers 89 Elementor abilities. They cover document inspection and editing, individual widgets and containers, shared templates and Kit settings, design observations, cache control and selected site tools. Elementor Pro supplies the optional Theme Builder, custom-code and form-submission features.
+The add-on registers 90 Elementor abilities. They cover document inspection and editing, individual widgets and containers, shared templates and Kit settings, design observations, cache control and selected site tools. Elementor Pro supplies the optional Theme Builder, custom-code and form-submission features.
 
 The frontend integration supplies missing JavaScript messages, Swiper arrow labels and native dialog close names from native site translations. Existing translations, customized defaults and individual carousel settings remain authoritative.
 
@@ -71,12 +71,13 @@ WordPress operators, developers and editorial teams maintaining Elementor sites 
 
 Activate the required stack and this add-on. Confirm that `elementor/get-data` appears in your MCP client's discovery. Start with a read-only request for a page you are authorised to edit. Describe the visible problem and desired result before selecting a write operation.
 
-## Abilities (89)
+## Abilities (90)
 
 ### Page/Post Data
 | Ability | Description |
 |---------|-------------|
 | `elementor/get-data` | Get Elementor JSON structure for a page |
+| `elementor/refresh-plain-text` | Preview and refresh the WordPress search text for one saved document |
 | `elementor/clone-data` | Copy complete Elementor data and page settings between documents with explicit confirmation |
 | `elementor/get-element` | Get a specific element by ID |
 | `elementor/get-widget-controls` | Inspect the native control keys and metadata for an Elementor widget type |
@@ -236,6 +237,14 @@ Inspect shared styles and available templates before authoring repeated content:
 {"ability_name":"elementor/find-template-for-pattern","parameters":{"pattern":"custom","search":"course"}}
 ```
 
+WordPress search uses the post body that Elementor generates from the saved widgets. Document edits refresh that text automatically. For an older page whose search results still contain previous wording, preview the change first.
+
+```json
+{"ability_name":"elementor/refresh-plain-text","parameters":{"id":123}}
+```
+
+Review `current` and `proposed`. If the replacement is correct, submit the same ID with `dry_run` set to `false` and the returned `preview_hash`. The update creates no layout changes. A changed document or body requires a new preview. A matching body returns `unchanged` and skips the write. An empty result cannot replace the body through this operation.
+
 For a saved page, regenerate its Elementor CSS when needed:
 
 ```json
@@ -245,7 +254,7 @@ For a saved page, regenerate its Elementor CSS when needed:
 ## Safety and Ownership Boundaries
 
 - Page and element operations check editing permissions. Switching the active Kit requires `manage_options`, permission to edit the selected Kit, a genuine non-trashed Kit document and successful option readback.
-- Full or raw document replacement has operation-specific confirmation and destructive-change guards. Inspect each schema; there is no universal confirmation or dry-run contract across all 89 abilities.
+- Full or raw document replacement has operation-specific confirmation and destructive-change guards. Inspect each schema; there is no universal confirmation or dry-run contract across all 90 abilities.
 - Shared document preparation applies style-reference and structural checks to supported saves and dry runs. It is not a browser rendering test.
 - A native template reference can share future changes. Copying template data produces independent content. Confirm where Theme Builder conditions apply before changing them.
 - Translation sibling protection depends on a registered language-provider filter. The add-on cannot discover every multilingual system by itself. Verify the other languages after a relevant change.
@@ -264,6 +273,10 @@ For update notifications in WordPress, install [Devenia MCP Updater](https://dow
 5. Read one existing Elementor page before making changes.
 
 ## Recent Changes
+
+### 2.3.63
+
+Keep WordPress search in sync when saving Elementor data. Refresh the search text of an existing document without rewriting its widgets, styles or translations.
 
 ### 2.3.62
 
