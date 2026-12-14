@@ -3,7 +3,7 @@
  * Plugin Name: MCP Abilities - Elementor
  * Plugin URI: https://devenia.com/plugins/mcp-abilities-elementor/
  * Description: Elementor abilities for MCP. Get, update, and patch Elementor page data. Manage templates and cache.
- * Version: 2.3.64
+ * Version: 2.3.65
  * Author: basicus
  * Author URI: https://profiles.wordpress.org/basicus/
  * License: GPL-2.0+
@@ -256,42 +256,6 @@ function mcp_abilities_elementor_capture_sibling_post_content( array $post_ids )
 }
 
 /**
- * Prepare a captured meta value for safe restore through update_post_meta().
- *
- * WordPress unslashes meta values before storage. JSON-backed Elementor meta
- * captured through get_post_meta() is already unslashed, so restoring it as a
- * plain string corrupts escaped quotes in values such as links and text editor
- * HTML. Slashing only the JSON-backed string values mirrors normal Elementor
- * write paths while leaving scalar/non-JSON meta untouched.
- *
- * @param string $meta_key Meta key.
- * @param mixed  $value    Captured meta value.
- * @return mixed
- */
-function mcp_abilities_elementor_prepare_sibling_meta_restore_value( string $meta_key, $value ) {
-	$json_meta_keys = array(
-		'_elementor_data',
-		'_elementor_page_settings',
-		'_elementor_popup_display_settings',
-		'_elementor_conditions',
-	);
-
-	if ( ! in_array( $meta_key, $json_meta_keys, true ) ) {
-		return $value;
-	}
-
-	if ( is_string( $value ) ) {
-		return wp_slash( $value );
-	}
-
-	if ( is_array( $value ) ) {
-		return wp_slash( $value );
-	}
-
-	return $value;
-}
-
-/**
  * Restore sibling meta values if a multilingual sync changed them.
  *
  * @param array<int,mixed> $snapshot Captured sibling values.
@@ -314,12 +278,29 @@ function mcp_abilities_elementor_restore_sibling_meta_values( array $snapshot, s
 		$restored = array_values( array_unique( $restored ) );
 		return array( 'restored_post_ids' => $restored, 'restored_count' => count( $restored ) );
 	}
+	global $wpdb;
 	$restored = array();
 	foreach ( $snapshot as $post_id => $value ) {
 		$post_id = (int) $post_id;
-		if ( $post_id > 0 && get_post_meta( $post_id, $meta_key, true ) !== $value ) {
-			update_post_meta( $post_id, $meta_key, mcp_abilities_elementor_prepare_sibling_meta_restore_value( $meta_key, $value ) );
-			clean_post_cache( $post_id );
+		if ( $post_id <= 0 ) {
+			continue;
+		}
+		$current = get_post_meta( $post_id, $meta_key, true );
+		if ( $current === $value ) {
+			continue;
+		}
+		// Never re-enter bidirectional sync when restoring a copied Elementor field.
+		$key = array( 'post_id' => $post_id, 'meta_key' => $meta_key );
+		$row = array( 'meta_value' => maybe_serialize( $value ) );
+		if ( '' === $current && ! metadata_exists( 'post', $post_id, $meta_key ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Restore a removed row without triggering translation callbacks.
+			$changed = $wpdb->insert( $wpdb->postmeta, $key + $row );
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Only replace the observed copy, then invalidate its cache.
+			$changed = $wpdb->update( $wpdb->postmeta, $row, $key + array( 'meta_value' => maybe_serialize( $current ) ) );
+		}
+		clean_post_cache( $post_id );
+		if ( $changed ) {
 			$restored[] = $post_id;
 		}
 	}
@@ -328,6 +309,35 @@ function mcp_abilities_elementor_restore_sibling_meta_values( array $snapshot, s
 		'restored_post_ids' => $restored,
 		'restored_count'    => count( $restored ),
 	);
+}
+
+/**
+ * Restore only changed sibling bodies without firing another translation sync.
+ *
+ * @param array<int,string> $snapshot Protected post bodies.
+ */
+function mcp_abilities_elementor_restore_sibling_post_content( array $snapshot ): void {
+	global $wpdb;
+
+	$posts = array();
+	foreach ( $snapshot as $post_id => $content ) {
+		$post = get_post( (int) $post_id );
+		if ( ! $post || (string) $post->post_content === $content ) {
+			continue;
+		}
+		$fields = array( 'post_content' => $content );
+		if ( function_exists( 'mcp_expose_restore_translation_sibling_state' ) ) {
+			$posts[ $post_id ] = $fields;
+			continue;
+		}
+		// A second wp_update_post() can copy the sibling back over the edited document.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Restore only the observed copy without save hooks, then invalidate its cache.
+		$wpdb->update( $wpdb->posts, $fields, array( 'ID' => $post_id, 'post_content' => $post->post_content ) );
+		clean_post_cache( $post_id );
+	}
+	if ( $posts ) {
+		mcp_expose_restore_translation_sibling_state( array( 'sibling_ids' => array_keys( $posts ), 'posts' => $posts ) );
+	}
 }
 
 /**
@@ -379,27 +389,7 @@ function mcp_abilities_elementor_schedule_shutdown_sibling_meta_restore( array $
 				foreach ( $pending_snapshots as $key => $values ) {
 					mcp_abilities_elementor_restore_sibling_meta_values( $values, $key );
 				}
-				// WPML can derive a post body before the final metadata restore.
-				// Reuse the shared content restore Interface when it is available.
-				$posts = array();
-				foreach ( $pending_post_content as $post_id => $content ) {
-					$post = get_post( (int) $post_id );
-					if ( $post && (string) $post->post_content !== $content ) {
-						$posts[ $post_id ] = array( 'post_content' => $content );
-					}
-				}
-				if ( function_exists( 'mcp_expose_restore_translation_sibling_state' ) ) {
-					mcp_expose_restore_translation_sibling_state(
-						array(
-							'sibling_ids' => array_keys( $posts ),
-							'posts'       => $posts,
-						)
-					);
-				} else {
-					foreach ( $posts as $post_id => $fields ) {
-						wp_update_post( wp_slash( array( 'ID' => (int) $post_id ) + $fields ), true );
-					}
-				}
+				mcp_abilities_elementor_restore_sibling_post_content( $pending_post_content );
 			}
 		);
 	}
@@ -430,6 +420,9 @@ function mcp_abilities_elementor_update_guarded_elementor_data( int $post_id, $m
 			&& get_post( $post_id )?->post_content === $plain_text;
 	}
 	$restore   = mcp_abilities_elementor_restore_sibling_meta_values( $snapshot, '_elementor_data', $shared_guard ? $shared_snapshot : null );
+	if ( ! $shared_guard ) {
+		mcp_abilities_elementor_restore_sibling_post_content( $post_content_snapshot );
+	}
 	$target_id = $written || $content_updated ? $post_id : 0;
 	$scheduled = $shared_guard
 		? mcp_expose_schedule_translation_sibling_state_restore( $shared_snapshot, $target_id, $content_updated ? array( 'post_content' ) : array(), $written ? array( '_elementor_data' ) : array() )

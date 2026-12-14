@@ -66,6 +66,31 @@ function wp_update_post( array $data, bool $wp_error = false ) {
 
 function clean_post_cache( int $post_id ): void {}
 
+function maybe_serialize( $value ) { return is_array( $value ) ? serialize( $value ) : $value; }
+function metadata_exists( $kind, $id, $key ) { return isset( $GLOBALS['translation_meta'][ $id ][ $key ] ); }
+
+$GLOBALS['wpdb'] = new class {
+	public string $postmeta = 'postmeta';
+	public function insert( string $table, array $fields ): int {
+		$value = $fields['meta_value'];
+		$GLOBALS['translation_meta'][ $fields['post_id'] ][ $fields['meta_key'] ] = str_starts_with( $value, 'a:' ) ? unserialize( $value ) : $value;
+		return 1;
+	}
+	public string $posts = 'posts';
+	public function update( string $table, array $fields, array $where ): int {
+		if ( $table === $this->postmeta ) {
+			$current = get_post_meta( $where['post_id'], $where['meta_key'] );
+			return maybe_serialize( $current ) === $where['meta_value'] ? $this->insert( $table, $fields + $where ) : 0;
+		}
+		$id = $where['ID'];
+		if ( $table !== $this->posts || $GLOBALS['translation_content'][ $id ] !== $where['post_content'] ) {
+			return 0;
+		}
+		$GLOBALS['translation_content'][ $id ] = $fields['post_content'];
+		return 1;
+	}
+};
+
 function wp_json_encode( $value ) {
 	return json_encode( $value );
 }
@@ -94,32 +119,14 @@ function assert_true( bool $actual, string $message ): void {
 }
 
 $json = '[{"id":"x","settings":{"editor":"<p><a href=\"/en/free-inspection/\">Text</a></p>"}}]';
-assert_same(
-	wp_slash( $json ),
-	mcp_abilities_elementor_prepare_sibling_meta_restore_value( '_elementor_data', $json ),
-	'Elementor data JSON string is slashed before restore'
-);
-
 $settings = '{"hide_title":"yes"}';
-assert_same(
-	wp_slash( $settings ),
-	mcp_abilities_elementor_prepare_sibling_meta_restore_value( '_elementor_page_settings', $settings ),
-	'Elementor page settings JSON string is slashed before restore'
-);
-
 $structured_settings = array( 'hide_title' => 'yes', 'nested' => array( 'text' => '<a href="/en/">"English"</a> C:\\files' ) );
-assert_same(
-	wp_slash( $structured_settings ),
-	mcp_abilities_elementor_prepare_sibling_meta_restore_value( '_elementor_page_settings', $structured_settings ),
-	'Structured page settings preserve their native array shape and escaped values'
-);
-
-$plain = 'plain text';
-assert_same(
-	$plain,
-	mcp_abilities_elementor_prepare_sibling_meta_restore_value( '_thumbnail_id', $plain ),
-	'Non-JSON meta is not slashed'
-);
+foreach ( array( '_elementor_data' => $json, '_elementor_page_settings' => $settings ) as $key => $value ) {
+	mcp_abilities_elementor_restore_sibling_meta_values( array( 99 => $value ), $key );
+	assert_same( $value, get_post_meta( 99, $key ), 'Missing row restored without changing JSON escapes' );
+}
+mcp_abilities_elementor_restore_sibling_meta_values( array( 99 => $structured_settings ), '_elementor_page_settings' );
+assert_same( $structured_settings, get_post_meta( 99, '_elementor_page_settings' ), 'Nested values survive replacement' );
 
 assert_false(
 	mcp_abilities_elementor_is_local_color_setting_key( 'tabs_title_background_color_background' ),

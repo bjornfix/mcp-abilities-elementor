@@ -63,10 +63,10 @@ function wp_cache_delete(...$args):void{if(($args[1]??'')==='post_meta')unset($G
 function wp_update_post(array $data,bool $wp_error=false){
  if(!empty($GLOBALS['fail_post']))return new WP_Error();
  $id=(int)$data['ID']; foreach(wp_unslash($data) as $key=>$value)if($key!=='ID')$GLOBALS['posts'][$id]->$key=$value;
- if(!empty($GLOBALS['synchronous_meta_sync']) && isset($data['post_content'])){
+ if((!empty($GLOBALS['synchronous_meta_sync']) || !empty($GLOBALS['copy_bodies'])) && isset($data['post_content'])){
   foreach($GLOBALS['siblings'][$id]??[] as $sibling){
    $GLOBALS['posts'][$sibling]->post_content=$GLOBALS['posts'][$id]->post_content;
-   $GLOBALS['meta'][$sibling]['_elementor_data']=$GLOBALS['meta'][$id]['_elementor_data'];
+   if(!empty($GLOBALS['synchronous_meta_sync']))$GLOBALS['meta'][$sibling]['_elementor_data']=$GLOBALS['meta'][$id]['_elementor_data'];
   }
  }
  // A body save can incidentally copy builder data; this must not become intent.
@@ -76,11 +76,52 @@ function wp_update_post(array $data,bool $wp_error=false){
 }
 class FixtureDb {
  public string $posts='posts'; public string $postmeta='postmeta';
- public function update($table,$values,$where,...$args){foreach($values as $key=>$v)$GLOBALS['posts'][(int)$where['ID']]->$key=$v;return 1;}
+ public function update($table,$values,$where,...$args){
+  if($table===$this->postmeta){
+   $rows=&$GLOBALS['meta'][$where['post_id']][$where['meta_key']];
+   if(maybe_serialize($rows[0])!==$where['meta_value'])return 0;
+   $rows[0]=$values['meta_value'];return 1;
+  }
+  foreach($values as $key=>$v)$GLOBALS['posts'][(int)$where['ID']]->$key=$v;return 1;}
  public function delete($table,$where,...$args){unset($GLOBALS['meta'][(int)$where['post_id']][$where['meta_key']]);return 1;}
  public function insert($table,$row,...$args){$v=$row['meta_value'];if(is_string($v)&&preg_match('/^(?:a|O):/',$v))$v=unserialize($v);$GLOBALS['meta'][(int)$row['post_id']][$row['meta_key']][]=$v;return 1;}
 }
 $GLOBALS['wpdb']=new FixtureDb();
+if(in_array($argv[2]??'', ['standalone-body-sync','standalone-combined-sync'],true)){
+ require __DIR__.'/plain-text-fixture.php';
+ require __DIR__.'/../mcp-abilities-elementor.php';
+ mcp_abilities_elementor_register_document_abilities();
+ $GLOBALS['copy_bodies']=true;
+ $GLOBALS['synchronous_meta_sync']='standalone-combined-sync'===$argv[2];
+ $expected=[];
+ foreach([1=>'update-data',11=>'refresh-plain-text'] as $id=>$name){
+  $other=$id+1;
+  $GLOBALS['siblings'][$id]=[$other];$GLOBALS['siblings'][$other]=[$id];
+  $GLOBALS['posts'][$id]=new WP_Post($id,'Before');
+  $GLOBALS['posts'][$other]=new WP_Post($other,'Other language');
+  $tree=[['id'=>'heading','elType'=>'widget','widgetType'=>'heading','settings'=>['title'=>'First language'],'elements'=>[]]];
+  $GLOBALS['meta'][$id]=['_elementor_edit_mode'=>['builder'],'_elementor_data'=>[wp_json_encode($tree)]];
+  $GLOBALS['meta'][$other]['_elementor_data']=['Other data'];
+  $callback=$GLOBALS['abilities']['elementor/'.$name]['execute_callback'];
+  if('update-data'===$name){
+   $tree[0]['settings']['title']='Edited heading';
+   $result=$callback(['id'=>$id,'data'=>$tree,'cache_scope'=>'none','confirm_dangerous_action'=>'elementor/update-data']);
+  }else{
+   $preview=$callback(['id'=>$id]);
+   $result=$callback(['id'=>$id,'dry_run'=>false,'preview_hash'=>$preview['preview_hash']]);
+  }
+  check(true,$result['success'],$name.' succeeds');
+  $expected[$id]=$tree[0]['settings']['title'];$expected[$other]='Other language';
+  check('Other language',get_post($other)->post_content,'sibling preserved before returning');
+  check(wp_json_encode($tree),get_post_meta($id,'_elementor_data',true),'target elements preserved');
+  check('Other data',get_post_meta($other,'_elementor_data',true),'sibling elements preserved');
+  $GLOBALS['posts'][$other]->post_content='Late copy';
+ }
+ register_shutdown_function(static function()use($expected):void{
+  foreach($expected as $id=>$text)check($text,get_post($id)->post_content,'standalone bidirectional body sync at shutdown '.$id);
+  echo 'Standalone save and refresh retain both languages after bidirectional sync.'.PHP_EOL;
+ });exit(0);
+}
 $base=$argv[1]??dirname(__DIR__,2);
 $core_only=($argv[2]??'')==='core-only';
 require $base.'/mcp-expose-abilities/mcp-expose-abilities.php';
