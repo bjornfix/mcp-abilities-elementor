@@ -2,14 +2,14 @@
 
 Inspect an Elementor page, find the widget or shared setting behind a problem, and make a targeted change through an authenticated MCP client. Keep the page editable in Elementor and check the rendered result after saving.
 
-[![Release 2.3.66](https://img.shields.io/badge/release-2.3.66-blue.svg)](https://downloads.devenia.com/mcp-abilities-elementor.zip)
+[![Release 2.3.67](https://img.shields.io/badge/release-2.3.67-blue.svg)](https://downloads.devenia.com/mcp-abilities-elementor.zip)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-blue.svg)](https://www.gnu.org/licenses/gpl-2.0.html)
 [![WordPress](https://img.shields.io/badge/WordPress-6.9%2B-blue.svg)](https://wordpress.org)
 [![PHP](https://img.shields.io/badge/PHP-8.0%2B-purple.svg)](https://www.php.net/)
 
 **Tested up to:** 7.2
 
-**Stable tag:** 2.3.66
+**Stable tag:** 2.3.67
 
 **License:** GPLv2 or later
 
@@ -80,7 +80,7 @@ Activate the required stack and this add-on. Confirm that `elementor/get-data` a
 | `elementor/refresh-plain-text` | Preview and refresh the WordPress search text for one saved document |
 | `elementor/clone-data` | Copy complete Elementor data and page settings between documents with explicit confirmation |
 | `elementor/get-element` | Get a specific element by ID |
-| `elementor/get-widget-controls` | Inspect the native control keys and metadata for an Elementor widget type |
+| `elementor/get-widget-controls` | Find settings by name, type or section in classic and Atomic widgets |
 | `elementor/find-elements` | Find elements by type, widget, or text |
 | `elementor/update-element` | Update a specific element by ID |
 | `elementor/merge-element-settings` | Deep-merge settings into one element |
@@ -221,7 +221,13 @@ Read a page and locate the booking button:
 {"ability_name":"elementor/find-elements","parameters":{"id":123,"widget_type":"button","include_path":true}}
 ```
 
-Inspect the button's native controls, then preview a focused settings merge:
+For an Atomic Image, use the widget type shown in the document to find its link control.
+
+```json
+{"ability_name":"elementor/get-widget-controls","parameters":{"widget_type":"e-image","search":"link"}}
+```
+
+For a classic button, inspect its native controls and preview a link change.
 
 ```json
 {"ability_name":"elementor/get-widget-controls","parameters":{"widget_type":"button","search":"link"}}
@@ -273,6 +279,10 @@ For update notifications in WordPress, install [Devenia MCP Updater](https://dow
 5. Read one existing Elementor page before making changes.
 
 ## Recent Changes
+
+### 2.3.67
+
+Inspect the fields Elementor exposes for Atomic widgets. For example, you can look up the image, link and ID controls on an Atomic Image before editing it.
 
 ### 2.3.66
 

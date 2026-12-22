@@ -12,6 +12,28 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
+ * Index Atomic editor controls by their bound setting for the shared widget summary.
+ */
+function mcp_abilities_elementor_atomic_controls( array $items, ?string $section = null ): array {
+	$controls = array();
+	foreach ( $items as $item ) {
+		if ( $item instanceof \Elementor\Modules\AtomicWidgets\Controls\Section ) {
+			$controls += mcp_abilities_elementor_atomic_controls( $item->get_items(), $item->get_id() ?? $item->get_label() );
+		} elseif ( $item instanceof \Elementor\Modules\AtomicWidgets\Controls\Base\Atomic_Control_Base ) {
+			$value = $item->jsonSerialize()['value'];
+			$controls[ $item->get_bind() ] = array(
+				'type'        => $value['type'],
+				'label'       => $value['label'] ?? null,
+				'description' => $value['description'] ?? null,
+				'section'     => $section,
+				'options'     => $value['props']['options'] ?? null,
+			);
+		}
+	}
+	return $controls;
+}
+
+/**
  * Register document editing abilities.
  */
 function mcp_abilities_elementor_register_document_abilities(): void {
@@ -152,9 +174,10 @@ function mcp_abilities_elementor_register_document_abilities(): void {
 					return array( 'success' => false, 'widget_type' => $widget_type, 'message' => 'Widget type not found or does not expose controls' );
 				}
 
-				$controls = $widget->get_controls();
-				$controls = is_array( $controls ) ? $controls : array();
-				$summaries = mcp_abilities_elementor_summarize_widget_controls( $controls, $search );
+				$controls = is_callable( array( $widget, 'get_atomic_controls' ) )
+					? mcp_abilities_elementor_atomic_controls( $widget->get_atomic_controls() )
+					: $widget->get_controls();
+				$summaries = mcp_abilities_elementor_summarize_widget_controls( is_array( $controls ) ? $controls : array(), $search );
 
 				return array(
 					'success'     => true,

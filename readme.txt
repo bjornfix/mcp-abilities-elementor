@@ -3,7 +3,7 @@ Contributors: basicus
 Tags: mcp, elementor, page builder, ai, automation
 Requires at least: 6.9
 Tested up to: 7.2
-Stable tag: 2.3.66
+Stable tag: 2.3.67
 Requires PHP: 8.0
 Requires Plugins: elementor
 License: GPLv2 or later
@@ -64,6 +64,9 @@ For update notifications in WordPress, install [Devenia MCP Updater](https://dow
 * [Stable Download](https://downloads.devenia.com/mcp-abilities-elementor.zip)
 
 == Changelog ==
+
+= 2.3.67 =
+* Find settings for Atomic widgets with elementor/get-widget-controls. Search by field name, label, description, section or type.
 
 = 2.3.66 =
 * Refresh WordPress search text on Elementor document saves and offer a preview for updating a single existing document without changing its layout.
