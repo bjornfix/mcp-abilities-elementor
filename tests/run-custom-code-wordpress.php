@@ -2,13 +2,13 @@
 /** Run via WP-CLI eval-file on dev only. Real WordPress/Pro; own objects; no backup or license writes. */
 declare( strict_types=1 );
 
-if ( ! defined( 'WP_CLI' ) || ! WP_CLI || 'https://dev.devenia.com' !== untrailingslashit( home_url() ) ) {
+if ( ! defined( 'WP_CLI' ) || ! WP_CLI || ! getenv( 'WP_TEST_DEV_URL' ) || getenv( 'WP_TEST_DEV_URL' ) !== untrailingslashit( home_url() ) ) {
 	throw new RuntimeException( 'This test requires the authorized dev WordPress CLI.' );
 }
 if ( ! current_user_can( 'manage_options' ) || ! post_type_exists( 'elementor_snippet' ) || ! \ElementorPro\License\API::is_license_active() ) {
 	throw new RuntimeException( 'Native licensed Custom Code and an existing administrator are required.' );
 }
-if ( '2.3.57' !== get_file_data( WP_PLUGIN_DIR . '/mcp-abilities-elementor/mcp-abilities-elementor.php', array( 'Version' => 'Version' ) )['Version'] || '4.3.2' !== ELEMENTOR_PRO_VERSION ) {
+if ( getenv( 'WP_TEST_PLUGIN_VERSION' ) !== get_file_data( WP_PLUGIN_DIR . '/mcp-abilities-elementor/mcp-abilities-elementor.php', array( 'Version' => 'Version' ) )['Version'] || getenv( 'WP_TEST_PRO_VERSION' ) !== ELEMENTOR_PRO_VERSION ) {
 	throw new RuntimeException( 'The authorized installed versions have changed.' );
 }
 
@@ -52,13 +52,13 @@ $create = static function ( string $label, string $code, array $extra = array() 
 $fetch = static function ( int $id, string $phase ) use ( $run, $admin, &$http, $assert ): string {
     // The dev frontend requires login. Render through the existing administrator
     // WP-CLI Interface, in a fresh WordPress process, without creating auth tokens.
-    $render_code = 'if ("https://dev.devenia.com" !== untrailingslashit(home_url())) { throw new RuntimeException("Wrong target"); } '
+    $render_code = 'if (getenv("WP_TEST_DEV_URL") !== untrailingslashit(home_url())) { throw new RuntimeException("Wrong target"); } '
         . '$_GET = array("page_id"=>' . $id . '); $_REQUEST = $_GET; $_SERVER["REQUEST_URI"] = "/?page_id=' . $id . '"; '
         . 'global $wp; $wp->main(array("page_id"=>' . $id . ')); '
         . 'if (!is_page(' . $id . ')) { throw new RuntimeException("Wrong queried page"); } '
         . 'do_action("template_redirect"); $template=apply_filters("template_include",get_page_template()); '
         . 'if (!$template || !is_file($template)) {throw new RuntimeException("No native page template");} include $template;';
-    $result = WP_CLI::runcommand( 'eval ' . escapeshellarg( $render_code ) . ' --allow-root --user=' . $admin . ' --url=https://dev.devenia.com', array( 'launch' => true, 'return' => 'all', 'exit_error' => false ) );
+    $result = WP_CLI::runcommand( 'eval ' . escapeshellarg( $render_code ) . ' --allow-root --user=' . $admin . ' --url=' . escapeshellarg( getenv( 'WP_TEST_DEV_URL' ) ), array( 'launch' => true, 'return' => 'all', 'exit_error' => false ) );
     $body = $result->stdout;
     $positions = array();
     foreach ( array( 'first', 'exact', 'body-start', 'body-end' ) as $name ) { $positions[ $name ] = strpos( $body, 'id="' . $run . '-' . $name . '"' ); }
@@ -212,6 +212,6 @@ finally {
 		$checks['existing_snippet_unchanged_' . $id] = $digest === hash( 'sha256', serialize( array( get_post( $id ), get_post_meta( $id ) ) ) );
 	}
 }
-$report = array( 'status' => ! $error && ! in_array( false, $checks, true ) ? 'PASS' : 'FAIL', 'run' => $run, 'error' => $error, 'checks_passed' => count( array_filter( $checks ) ), 'checks_total' => count( $checks ), 'checks' => $checks, 'render_requests' => $http, 'owned_object_ids' => $owned, 'remaining_object_ids' => $remaining, 'cleanup_ability_force_results' => $cleanup_delete_results, 'stale_assignments_removed_during_cleanup' => array_values( array_unique( $stale ) ), 'existing_snippet_count' => count( $before_ids ), 'php' => PHP_VERSION, 'wordpress' => get_bloginfo( 'version' ), 'elementor' => ELEMENTOR_VERSION, 'elementor_pro' => ELEMENTOR_PRO_VERSION, 'mcp' => '2.3.57' );
+$report = array( 'status' => ! $error && ! in_array( false, $checks, true ) ? 'PASS' : 'FAIL', 'run' => $run, 'error' => $error, 'checks_passed' => count( array_filter( $checks ) ), 'checks_total' => count( $checks ), 'checks' => $checks, 'render_requests' => $http, 'owned_object_ids' => $owned, 'remaining_object_ids' => $remaining, 'cleanup_ability_force_results' => $cleanup_delete_results, 'stale_assignments_removed_during_cleanup' => array_values( array_unique( $stale ) ), 'existing_snippet_count' => count( $before_ids ), 'php' => PHP_VERSION, 'wordpress' => get_bloginfo( 'version' ), 'elementor' => ELEMENTOR_VERSION, 'elementor_pro' => ELEMENTOR_PRO_VERSION, 'mcp' => getenv( 'WP_TEST_PLUGIN_VERSION' ) );
 echo 'MCP_NATIVE_REPORT=' . wp_json_encode( $report, JSON_UNESCAPED_SLASHES ) . PHP_EOL;
 if ( 'PASS' !== $report['status'] ) { WP_CLI::halt( 1 ); }

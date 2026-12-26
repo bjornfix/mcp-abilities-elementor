@@ -3,7 +3,7 @@ Contributors: basicus
 Tags: mcp, elementor, page builder, ai, automation
 Requires at least: 6.9
 Tested up to: 7.2
-Stable tag: 2.3.67
+Stable tag: 2.3.68
 Requires PHP: 8.0
 Requires Plugins: elementor
 License: GPLv2 or later
@@ -64,6 +64,11 @@ For update notifications in WordPress, install [Devenia MCP Updater](https://dow
 * [Stable Download](https://downloads.devenia.com/mcp-abilities-elementor.zip)
 
 == Changelog ==
+
+= 2.3.68 =
+
+* Use the translated image description for WordPress search text when WPML has a public media translation with a description. Keep the original image and use its description when no translation is available.
+* Preview search text without refreshing Elementor’s promotion cache or hiding cached widgets from later operations.
 
 = 2.3.67 =
 * Find settings for Atomic widgets with elementor/get-widget-controls. Search by field name, label, description, section or type.

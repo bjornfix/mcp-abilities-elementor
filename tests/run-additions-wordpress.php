@@ -2,7 +2,7 @@
 /** Verify native additions against real WordPress metadata on the authorized dev site. */
 declare( strict_types=1 );
 
-if ( ! defined( 'WP_CLI' ) || ! WP_CLI || 'https://dev.devenia.com' !== untrailingslashit( home_url() ) || ! current_user_can( 'manage_options' ) ) {
+if ( ! defined( 'WP_CLI' ) || ! WP_CLI || ! getenv( 'WP_TEST_DEV_URL' ) || getenv( 'WP_TEST_DEV_URL' ) !== untrailingslashit( home_url() ) || ! current_user_can( 'manage_options' ) ) {
 	throw new RuntimeException( 'An existing administrator on the authorized dev site is required.' );
 }
 $owned = 0;

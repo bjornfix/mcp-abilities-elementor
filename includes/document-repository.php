@@ -92,15 +92,48 @@ function mcp_abilities_elementor_load_document_from_input( array $input, bool $r
  * Render the exact tree being saved, using Elementor's plain-text save mode.
  * Do not re-save the document or ask the editor to load an autosave.
  *
+ * @param int   $post_id Document receiving the search text.
  * @param array $data Elementor elements.
  * @return string|null Null if the native renderer failed.
  */
-function mcp_abilities_elementor_document_plain_text( array $data ): ?string {
+function mcp_abilities_elementor_document_plain_text( int $post_id, array $data ): ?string {
 	$elementor = \Elementor\Plugin::$instance;
 	$tags      = $elementor->dynamic_tags;
 	$mode      = $tags->get_parsing_mode();
 	$level     = ob_get_level();
+	$alt       = null;
 	try {
+		$post = get_post( $post_id );
+		if ( $post ) {
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML document language lookup.
+			$details = apply_filters( 'wpml_element_language_details', null, array( 'element_id' => $post_id, 'element_type' => $post->post_type ) );
+			$language = is_object( $details ) ? ( $details->language_code ?? null ) : null;
+			if ( is_string( $language ) && '' !== $language && 'all' !== $language ) {
+				$alt = static function ( $value, $id, $key, $single ) use ( $language ) {
+					static $reading = false;
+					if ( $reading || null !== $value || ! $single || '_wp_attachment_image_alt' !== $key ) {
+						return $value;
+					}
+					$reading = true;
+					try {
+						if ( 'attachment' !== ( get_post( $id )->post_type ?? null ) ) {
+							return $value;
+						}
+						// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML media translation lookup.
+						$target_id = (int) apply_filters( 'wpml_object_id', $id, 'attachment', false, $language );
+						$target    = $target_id > 0 && $target_id !== (int) $id ? get_post( $target_id ) : null;
+						if ( ! $target || 'attachment' !== $target->post_type || ! is_post_publicly_viewable( $target ) ) {
+							return $value;
+						}
+						$translated = get_post_meta( $target_id, $key, true );
+						return is_string( $translated ) && '' !== trim( $translated ) ? $translated : $value;
+					} finally {
+						$reading = false;
+					}
+				};
+				add_filter( 'get_post_metadata', $alt, 19, 4 );
+			}
+		}
 		$tags->set_parsing_mode( \Elementor\Core\DynamicTags\Manager::MODE_REMOVE );
 		return $elementor->db->get_plain_text_from_data( $data );
 	} catch ( \Throwable $error ) {
@@ -112,6 +145,9 @@ function mcp_abilities_elementor_document_plain_text( array $data ): ?string {
 		}
 		return null;
 	} finally {
+		if ( null !== $alt ) {
+			remove_filter( 'get_post_metadata', $alt, 19 );
+		}
 		$tags->set_parsing_mode( $mode );
 	}
 }
@@ -131,7 +167,25 @@ function mcp_abilities_elementor_refresh_plain_text( array $input ): array {
 	if ( 'builder' !== $doc['edit_mode'] || empty( $doc['data'] ) || 'revision' === $post->post_type || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
 		return mcp_abilities_elementor_failure( 'A saved Elementor document with readable elements is required.' );
 	}
-	$text = mcp_abilities_elementor_document_plain_text( $doc['data'] );
+	$hook = null;
+	if ( ( $input['dry_run'] ?? true ) && defined( 'Elementor\Api::TRANSIENT_KEY_PREFIX' ) ) {
+		$key = \Elementor\Api::TRANSIENT_KEY_PREFIX . ELEMENTOR_VERSION;
+		// Core deletes expired transients on read. Avoid cleanup during a preview.
+		$expires = wp_using_ext_object_cache() ? false : get_option( '_transient_timeout_' . $key );
+		$hook    = ( false !== $expires && $expires < time() ? 'pre_transient_' : 'transient_' ) . $key;
+		$preserve_cache = static function ( $value ) {
+			// An empty response makes Elementor fetch promotions and persist a site key.
+			return empty( $value ) && doing_action( 'elementor/widgets/register' ) ? array( 'pro_widgets' => array() ) : $value;
+		};
+		add_filter( $hook, $preserve_cache );
+	}
+	try {
+		$text = mcp_abilities_elementor_document_plain_text( $doc['id'], $doc['data'] );
+	} finally {
+		if ( null !== $hook ) {
+			remove_filter( $hook, $preserve_cache );
+		}
+	}
 	if ( null === $text || '' === $text ) {
 		return mcp_abilities_elementor_failure( 'Elementor returned no text. The existing WordPress content was preserved.' );
 	}
