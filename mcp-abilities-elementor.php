@@ -3,7 +3,7 @@
  * Plugin Name: MCP Abilities - Elementor
  * Plugin URI: https://devenia.com/plugins/mcp-abilities-elementor/
  * Description: Elementor abilities for MCP. Get, update, and patch Elementor page data. Manage templates and cache.
- * Version: 2.3.68
+ * Version: 2.3.69
  * Author: basicus
  * Author URI: https://profiles.wordpress.org/basicus/
  * License: GPL-2.0+
@@ -34,12 +34,6 @@ require_once __DIR__ . '/includes/guidance.php';
 require_once __DIR__ . '/includes/template-query.php';
 require_once __DIR__ . '/includes/design-audit-runner.php';
 require_once __DIR__ . '/includes/frontend-i18n.php';
-require_once __DIR__ . '/includes/register-document.php';
-require_once __DIR__ . '/includes/register-design.php';
-require_once __DIR__ . '/includes/register-elements.php';
-require_once __DIR__ . '/includes/register-templates.php';
-require_once __DIR__ . '/includes/register-pro.php';
-require_once __DIR__ . '/includes/register-site-tools.php';
 
 add_action( 'plugins_loaded', static function (): void {
 	add_filter( 'wp_save_post_revision_post_has_changed', 'mcp_abilities_elementor_revision_has_changed', 10, 3 );
@@ -7032,6 +7026,13 @@ function mcp_abilities_elementor_register_abilities(): void {
 		} );
 		return;
 	}
+
+	require_once __DIR__ . '/includes/register-document.php';
+	require_once __DIR__ . '/includes/register-design.php';
+	require_once __DIR__ . '/includes/register-elements.php';
+	require_once __DIR__ . '/includes/register-templates.php';
+	require_once __DIR__ . '/includes/register-pro.php';
+	require_once __DIR__ . '/includes/register-site-tools.php';
 
 	mcp_abilities_elementor_register_document_abilities();
 	mcp_abilities_elementor_register_design_abilities();

@@ -90,6 +90,9 @@ namespace {
 		}
 	};
 	require_once __DIR__ . '/../mcp-abilities-elementor.php';
+	require_once __DIR__ . '/../includes/register-document.php';
+	require_once __DIR__ . '/../includes/register-elements.php';
+	require_once __DIR__ . '/../includes/register-templates.php';
 	mcp_abilities_elementor_register_document_abilities();
 	mcp_abilities_elementor_register_element_lookup_abilities();
 	mcp_abilities_elementor_register_template_abilities();

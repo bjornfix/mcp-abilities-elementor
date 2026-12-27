@@ -127,6 +127,7 @@ namespace {
 	}
 	$root = getenv( 'MCP_ELEMENTOR_TEST_SOURCE' ) ?: dirname( __DIR__ );
 	require $root . '/mcp-abilities-elementor.php';
+	require_once $root . '/includes/register-pro.php';
 	mcp_abilities_elementor_register_pro_abilities();
 
 	$posts[501] = (object) array( 'ID' => 501, 'post_type' => 'elementor_snippet', 'post_status' => 'draft', 'post_content' => '', 'post_title' => 'Native editor snippet', 'post_date' => '2026-10-28', 'post_modified' => '2026-10-28' );

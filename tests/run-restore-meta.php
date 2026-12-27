@@ -151,13 +151,13 @@ assert_same(
 echo "Restore meta tests passed.\n";
 
 // Exercise the real shutdown callbacks, including copies after a guarded save.
-$english = '[{"title":"FIND A DEALER","editor":"<a href=\\"/en/find-a-dealer/\\">English</a>"}]';
-$norwegian_one = '[{"title":"Finn forhandler"}]';
-$norwegian_two = '[{"title":"Finn forhandler","lead":"Din lokale glassmester"}]';
-$english_edit = '[{"title":"FIND YOUR LOCAL DEALER"}]';
+$english = '[{"title":"OUR ARTICLES","editor":"<a href=\\"/en/articles/\\">English</a>"}]';
+$source_one = '[{"title":"Unsere Artikel"}]';
+$source_two = '[{"title":"Unsere Artikel","lead":"Beispieltext"}]';
+$english_edit = '[{"title":"RECENT ARTICLES"}]';
 $expected = array();
 $expected_content = array();
-$english_content = '<h1>FIND A DEALER</h1> [wpsl]';
+$english_content = '<h1>OUR ARTICLES</h1> [wpsl]';
 
 foreach ( array( 1, 11, 21, 31, 41, 51, 61 ) as $source_id ) {
 	$sibling_id = $source_id + 1;
@@ -165,7 +165,7 @@ foreach ( array( 1, 11, 21, 31, 41, 51, 61 ) as $source_id ) {
 	$GLOBALS['translation_siblings'][ $sibling_id ] = array( $source_id );
 	$GLOBALS['translation_meta'][ $sibling_id ]['_elementor_data'] = $english;
 	$expected[ $sibling_id ]['_elementor_data'] = $english;
-	$GLOBALS['translation_content'][ $source_id ] = '<h1>Finn forhandler</h1>';
+	$GLOBALS['translation_content'][ $source_id ] = '<h1>Unsere Artikel</h1>';
 	$GLOBALS['translation_content'][ $sibling_id ] = $english_content;
 	$expected_content[ $source_id ] = $GLOBALS['translation_content'][ $source_id ];
 	$expected_content[ $sibling_id ] = $english_content;
@@ -181,23 +181,23 @@ register_shutdown_function(
 				if ( '' !== $data ) {
 					update_post_meta( $sibling_id, '_elementor_data', wp_slash( $data ) );
 				}
-				wp_update_post( array( 'ID' => $sibling_id, 'post_content' => wp_slash( '<h1>Finn forhandler</h1>' ) ) );
+				wp_update_post( array( 'ID' => $sibling_id, 'post_content' => wp_slash( '<h1>Unsere Artikel</h1>' ) ) );
 			}
 		}
 	}
 );
 
 // A single source write still restores a copy made by a late save hook.
-mcp_abilities_elementor_update_guarded_elementor_data( 1, wp_slash( $norwegian_one ) );
-update_post_meta( 2, '_elementor_data', wp_slash( $norwegian_one ) );
-$expected[1]['_elementor_data'] = $norwegian_one;
+mcp_abilities_elementor_update_guarded_elementor_data( 1, wp_slash( $source_one ) );
+update_post_meta( 2, '_elementor_data', wp_slash( $source_one ) );
+$expected[1]['_elementor_data'] = $source_one;
 
 // A second source write must not replace the first English baseline.
-foreach ( array( $norwegian_one, $norwegian_two ) as $value ) {
+foreach ( array( $source_one, $source_two ) as $value ) {
 	mcp_abilities_elementor_update_guarded_elementor_data( 11, wp_slash( $value ) );
 	update_post_meta( 12, '_elementor_data', wp_slash( $value ) );
 }
-$expected[11]['_elementor_data'] = $norwegian_two;
+$expected[11]['_elementor_data'] = $source_two;
 
 // The page-settings guard shares the same request-level restoration.
 $settings_english = '{"title":"English settings"}';
@@ -228,34 +228,34 @@ $GLOBALS['translation_meta'][33]['_elementor_data'] = '[{"title":"HITTA EN BUTIK
 $expected[33]['_elementor_data'] = $GLOBALS['translation_meta'][33]['_elementor_data'];
 $GLOBALS['translation_content'][33] = '<h1>HITTA EN BUTIK</h1>';
 $expected_content[33] = $GLOBALS['translation_content'][33];
-foreach ( array( $norwegian_one, $norwegian_two ) as $value ) {
+foreach ( array( $source_one, $source_two ) as $value ) {
 	mcp_abilities_elementor_update_guarded_elementor_data( 31, wp_slash( $value ) );
 	foreach ( array( 32, 33 ) as $sibling_id ) {
 		update_post_meta( $sibling_id, '_elementor_data', wp_slash( $value ) );
 	}
 }
-$expected[31]['_elementor_data'] = $norwegian_two;
+$expected[31]['_elementor_data'] = $source_two;
 
 // An explicit sibling-target edit is authoritative within the same request.
-mcp_abilities_elementor_update_guarded_elementor_data( 41, wp_slash( $norwegian_one ) );
-update_post_meta( 42, '_elementor_data', wp_slash( $norwegian_one ) );
-wp_update_post( array( 'ID' => 42, 'post_content' => wp_slash( '<h1>FIND YOUR LOCAL DEALER</h1>' ) ) );
-$expected_content[42] = '<h1>FIND YOUR LOCAL DEALER</h1>';
+mcp_abilities_elementor_update_guarded_elementor_data( 41, wp_slash( $source_one ) );
+update_post_meta( 42, '_elementor_data', wp_slash( $source_one ) );
+wp_update_post( array( 'ID' => 42, 'post_content' => wp_slash( '<h1>RECENT ARTICLES</h1>' ) ) );
+$expected_content[42] = '<h1>RECENT ARTICLES</h1>';
 mcp_abilities_elementor_update_guarded_elementor_data( 42, wp_slash( $english_edit ) );
-mcp_abilities_elementor_update_guarded_elementor_data( 41, wp_slash( $norwegian_two ) );
-update_post_meta( 42, '_elementor_data', wp_slash( $norwegian_two ) );
-$expected[41]['_elementor_data'] = $norwegian_two;
+mcp_abilities_elementor_update_guarded_elementor_data( 41, wp_slash( $source_two ) );
+update_post_meta( 42, '_elementor_data', wp_slash( $source_two ) );
+$expected[41]['_elementor_data'] = $source_two;
 $expected[42]['_elementor_data'] = $english_edit;
 
 // Empty captured meta is a valid baseline, not an uncaptured value.
 $GLOBALS['translation_meta'][52]['_elementor_data'] = '';
 $GLOBALS['translation_content'][52] = '';
 $expected_content[52] = '';
-foreach ( array( $norwegian_one, $norwegian_two ) as $value ) {
+foreach ( array( $source_one, $source_two ) as $value ) {
 	mcp_abilities_elementor_update_guarded_elementor_data( 51, wp_slash( $value ) );
 	update_post_meta( 52, '_elementor_data', wp_slash( $value ) );
 }
-$expected[51]['_elementor_data'] = $norwegian_two;
+$expected[51]['_elementor_data'] = $source_two;
 $expected[52]['_elementor_data'] = '';
 
 // JSON quotes and backslashes survive repeated restoration byte-for-byte.
@@ -263,11 +263,11 @@ $quoted = wp_json_encode( array( array( 'editor' => '<a href="/en/">"English"</a
 $GLOBALS['translation_meta'][62]['_elementor_data'] = $quoted;
 $GLOBALS['translation_content'][62] = '<p>\"English\" C:\\files</p>';
 $expected_content[62] = $GLOBALS['translation_content'][62];
-foreach ( array( $norwegian_one, $norwegian_two ) as $value ) {
+foreach ( array( $source_one, $source_two ) as $value ) {
 	mcp_abilities_elementor_update_guarded_elementor_data( 61, wp_slash( $value ) );
 	update_post_meta( 62, '_elementor_data', wp_slash( $value ) );
 }
-$expected[61]['_elementor_data'] = $norwegian_two;
+$expected[61]['_elementor_data'] = $source_two;
 $expected[62]['_elementor_data'] = $quoted;
 
 register_shutdown_function(
