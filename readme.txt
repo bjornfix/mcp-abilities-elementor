@@ -3,7 +3,7 @@ Contributors: basicus
 Tags: mcp, elementor, page builder, ai, automation
 Requires at least: 6.9
 Tested up to: 7.2
-Stable tag: 2.3.69
+Stable tag: 2.3.70
 Requires PHP: 8.0
 Requires Plugins: elementor
 License: GPLv2 or later
@@ -64,6 +64,10 @@ For update notifications in WordPress, install [Devenia MCP Updater](https://dow
 * [Stable Download](https://downloads.devenia.com/mcp-abilities-elementor.zip)
 
 == Changelog ==
+
+= 2.3.70 =
+
+* Use the document language for cropped image titles in WordPress search previews and saves when WPML provides a public media translation. Keep the image file, alternative text and custom titles intact.
 
 = 2.3.69 =
 * Load tool definitions when WordPress registers abilities for an active Elementor installation. Frontend translation filters remain available on every page.

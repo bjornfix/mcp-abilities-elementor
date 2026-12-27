@@ -89,6 +89,19 @@ function mcp_abilities_elementor_load_document_from_input( array $input, bool $r
 }
 
 /**
+ * Find the public media translation used for search text, keeping the original file.
+ */
+function mcp_abilities_elementor_translated_attachment( int $id, string $language ): ?WP_Post {
+	if ( $id <= 0 || 'attachment' !== ( get_post( $id )->post_type ?? null ) ) {
+		return null;
+	}
+	// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML media translation lookup.
+	$target_id = (int) apply_filters( 'wpml_object_id', $id, 'attachment', false, $language );
+	$target    = $target_id > 0 && $target_id !== $id ? get_post( $target_id ) : null;
+	return $target && 'attachment' === $target->post_type && is_post_publicly_viewable( $target ) ? $target : null;
+}
+
+/**
  * Render the exact tree being saved, using Elementor's plain-text save mode.
  * Do not re-save the document or ask the editor to load an autosave.
  *
@@ -102,6 +115,7 @@ function mcp_abilities_elementor_document_plain_text( int $post_id, array $data 
 	$mode      = $tags->get_parsing_mode();
 	$level     = ob_get_level();
 	$alt       = null;
+	$title     = null;
 	try {
 		$post = get_post( $post_id );
 		if ( $post ) {
@@ -116,22 +130,39 @@ function mcp_abilities_elementor_document_plain_text( int $post_id, array $data 
 					}
 					$reading = true;
 					try {
-						if ( 'attachment' !== ( get_post( $id )->post_type ?? null ) ) {
+						$target = mcp_abilities_elementor_translated_attachment( (int) $id, $language );
+						if ( ! $target ) {
 							return $value;
 						}
-						// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML media translation lookup.
-						$target_id = (int) apply_filters( 'wpml_object_id', $id, 'attachment', false, $language );
-						$target    = $target_id > 0 && $target_id !== (int) $id ? get_post( $target_id ) : null;
-						if ( ! $target || 'attachment' !== $target->post_type || ! is_post_publicly_viewable( $target ) ) {
-							return $value;
-						}
-						$translated = get_post_meta( $target_id, $key, true );
+						$translated = get_post_meta( $target->ID, $key, true );
 						return is_string( $translated ) && '' !== trim( $translated ) ? $translated : $value;
 					} finally {
 						$reading = false;
 					}
 				};
+				// Elementor adds a title to custom-size images. Only replace its generated value.
+				$title = static function ( $html, $settings, $size_key, $image_key ) use ( $language ) {
+					$image = $settings[ $image_key ?? $size_key ] ?? array();
+					$id    = (int) ( $image['id'] ?? 0 );
+					if ( $id <= 0 || ! str_contains( $html, 'title=' ) ) {
+						return $html;
+					}
+					$target = mcp_abilities_elementor_translated_attachment( $id, $language );
+					if ( ! $target || '' === trim( $target->post_title ) ) {
+						return $html;
+					}
+					$tags = new WP_HTML_Tag_Processor( $html );
+					if ( ! $tags->next_tag( 'IMG' ) || $tags->get_attribute( 'title' ) !== WP_HTML_Decoder::decode_attribute( get_the_title( $id ) ) ) {
+						return $html;
+					}
+					$translated = get_the_title( $target );
+					if ( '' !== trim( $translated ) ) {
+						$tags->set_attribute( 'title', WP_HTML_Decoder::decode_attribute( $translated ) );
+					}
+					return $tags->get_updated_html();
+				};
 				add_filter( 'get_post_metadata', $alt, 19, 4 );
+				add_filter( 'elementor/image_size/get_attachment_image_html', $title, 10, 4 );
 			}
 		}
 		$tags->set_parsing_mode( \Elementor\Core\DynamicTags\Manager::MODE_REMOVE );
@@ -147,6 +178,9 @@ function mcp_abilities_elementor_document_plain_text( int $post_id, array $data 
 	} finally {
 		if ( null !== $alt ) {
 			remove_filter( 'get_post_metadata', $alt, 19 );
+		}
+		if ( null !== $title ) {
+			remove_filter( 'elementor/image_size/get_attachment_image_html', $title, 10 );
 		}
 		$tags->set_parsing_mode( $mode );
 	}
